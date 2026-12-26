@@ -1,0 +1,10 @@
+node_modules
+dist
+*.tsbuildinfo
+.env
+*.crt
+.env.*
+!.env.example
+coverage
+packages/db/src/generated
+.DS_Store

@@ -1,0 +1,29 @@
+# Local Lavalink. The password comes from the environment (see docker-compose.yml).
+server:
+  port: 2333
+  address: 0.0.0.0
+lavalink:
+  plugins:
+    - dependency: 'dev.lavalink.youtube:youtube-plugin:1.18.2'
+      repository: 'https://maven.lavalink.dev/releases'
+  server:
+    sources:
+      # The built-in YouTube source is deprecated; the plugin above replaces it.
+      youtube: false
+      soundcloud: false
+      bandcamp: false
+      twitch: false
+      vimeo: false
+      # Fetches any URL it is given: the bot only ever passes its own radio station list.
+      http: true
+      local: false
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    clients: [MUSIC, ANDROID_VR, WEB, WEBEMBEDDED, TV]
+    # Sign-in (spare Google account only) for videos YouTube will not serve anonymously.
+    # The token is a secret: it lives in .env, never in this file.
+    oauth:
+      enabled: true
+      refreshToken: '${YOUTUBE_REFRESH_TOKEN:}'

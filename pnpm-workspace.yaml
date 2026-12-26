@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+# Supply-chain control: only these packages may run install scripts.
+# msgpackr-extract is an optional native speedup for bullmq; pure-JS fallback is used.
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  msgpackr-extract: false
+  prisma: true

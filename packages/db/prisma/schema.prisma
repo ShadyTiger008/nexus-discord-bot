@@ -1,0 +1,160 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated"
+  moduleFormat = "esm"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A Discord server (guild) the bot has been added to. `id` is the Discord snowflake.
+/// Every guild-owned table added later MUST carry `guildId` and index it.
+model Guild {
+  id        String         @id @db.VarChar(20)
+  joinedAt  DateTime       @default(now())
+  /// Set when the bot is removed from the guild; cleared on re-join. Data purge is a later job.
+  leftAt    DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  settings  GuildSettings?
+}
+
+model GuildSettings {
+  guildId   String   @id @db.VarChar(20)
+  locale    String   @default("en") @db.VarChar(10)
+  updatedAt DateTime @updatedAt
+  guild     Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+}
+
+enum NoteVisibility {
+  PRIVATE
+  SHARED
+}
+
+enum ShareTargetType {
+  USER
+  GUILD
+}
+
+enum SharePermission {
+  VIEW
+  EDIT
+}
+
+enum TodoScope {
+  PERSONAL
+  GUILD
+}
+
+enum TodoStatus {
+  OPEN
+  DONE
+}
+
+/// User-owned (global per user, not per guild). Scope key: ownerUserId.
+/// Constraints not expressible in Prisma are added by hand in the migration:
+/// body length CHECK and the generated `searchVector` column + GIN index.
+model Note {
+  id           String                   @id @default(uuid(7)) @db.Uuid
+  ownerUserId  String                   @db.VarChar(20)
+  title        String                   @db.VarChar(100)
+  body         String
+  visibility   NoteVisibility           @default(PRIVATE)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  /// GENERATED ALWAYS AS (...) STORED in SQL. Never written by the client.
+  searchVector Unsupported("tsvector")?
+  shares       NoteShare[]
+
+  @@index([ownerUserId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@index([searchVector], type: Gin)
+}
+
+model NoteShare {
+  noteId     String          @db.Uuid
+  targetType ShareTargetType
+  /// User or guild snowflake, depending on targetType.
+  targetId   String          @db.VarChar(20)
+  permission SharePermission @default(VIEW)
+  grantedBy  String          @db.VarChar(20)
+  createdAt  DateTime        @default(now())
+  note       Note            @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, targetType, targetId])
+  @@index([targetType, targetId, noteId])
+}
+
+/// PERSONAL: owner only. GUILD: visible to members acting in `guildId`.
+/// CHECK (scope = 'GUILD') = (guildId IS NOT NULL) added by hand in the migration.
+/// No FK to Guild on purpose: purge by guildId is explicit (Phase 3).
+model Todo {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  scope       TodoScope
+  ownerUserId String     @db.VarChar(20)
+  guildId     String?    @db.VarChar(20)
+  title       String     @db.VarChar(200)
+  details     String?
+  status      TodoStatus @default(OPEN)
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerUserId, status, id])
+  @@index([guildId, status, id])
+}
+
+enum ReminderTarget {
+  DM
+  CHANNEL
+}
+
+enum ReminderStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+/// User-owned. Scope key: userId. Fired by the worker poller (ADR 0005).
+/// Time columns are timestamptz because the claim query compares them with the database `now()`.
+/// Constraints not expressible in Prisma are added by hand in the migration: message length,
+/// target/guildId/channelId consistency, attempts >= 0, and lockedUntil set iff SENDING.
+/// No FK to Guild on purpose: a channel target that becomes unreachable falls back to DM.
+model Reminder {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @db.VarChar(20)
+  target        ReminderTarget
+  guildId       String?        @db.VarChar(20)
+  channelId     String?        @db.VarChar(20)
+  message       String         @db.VarChar(500)
+  /// Original due time, shown to the user.
+  fireAt        DateTime       @db.Timestamptz(3)
+  /// Claim key: starts equal to fireAt, moved forward on a transient failure.
+  nextAttemptAt DateTime       @db.Timestamptz(3)
+  status        ReminderStatus @default(PENDING)
+  /// Incremented on claim.
+  attempts      Int            @default(0)
+  /// Set while SENDING; an expired lock means the worker crashed and the row is reclaimed.
+  lockedUntil   DateTime?      @db.Timestamptz(3)
+  /// For example DISCORD_50007 or EXPIRED. Never message content.
+  failureCode   String?        @db.VarChar(40)
+  sentAt        DateTime?      @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([userId, status, fireAt, id])
+}
+
+/// Per-user preferences (not per guild). Scope key: userId.
+model UserSettings {
+  userId    String   @id @db.VarChar(20)
+  /// IANA name as typed by the user, validated with Intl before saving.
+  timezone  String?  @db.VarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

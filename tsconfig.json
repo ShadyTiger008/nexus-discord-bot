@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "sourceMap": false,
+    "customConditions": ["source"]
+  },
+  "include": ["apps/*/src", "packages/*/src", "packages/db/prisma.config.ts", "*.config.ts"]
+}
